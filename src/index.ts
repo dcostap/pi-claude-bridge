@@ -709,7 +709,7 @@ async function runIsolatedSummary(
 	// prompt folded into a leading system message ahead of the lone user message
 	// (issue #106). toBridgeContext restores the prompt/tools fields the extraction
 	// assertion below assumes; the summarization prompt still reaches CC as its systemPrompt.
-	context = toBridgeContext(context);
+	context = toBridgeContext(context, promptCaptures);
 	let sdkQuery: ReturnType<typeof query> | undefined;
 	let wasAborted = false;
 	const onAbort = () => {
@@ -2341,7 +2341,7 @@ function streamClaudeAgentSdk(model: Model<any>, context: Context, options?: Sim
 	// pi hands providers a transcript (prompt/tools folded into system messages) — fold it
 	// back out to the prompt/tools fields every cursor write, syncSharedSession call and
 	// prompt-capture lookup below assumes (issue #106).
-	context = toBridgeContext(context);
+	context = toBridgeContext(context, promptCaptures);
 
 	// Pi's compaction, branch-summary and bug-report calls use cacheRetention:"none"
 	// in completeSummarization. Their prompts bypass the capture boundaries, so route

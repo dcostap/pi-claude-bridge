@@ -14,6 +14,7 @@ import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 
 import { __test } from "../src/index.js";
+import { PromptCaptures, projectPromptCapture } from "../src/prompt-capture.js";
 
 const { toBridgeContext } = __test;
 
@@ -71,6 +72,27 @@ function replayedSystemPrompt(messages) {
 }
 
 describe("toBridgeContext section replay order", () => {
+	it("matches a resumed prompt when a new custom section precedes an old section in the current builder", () => {
+		const sections = { anvil: "Editor rules", subagents: "Agent rules" };
+		const anvil = `<anvil>\n${sections.anvil}\n</anvil>`;
+		const subagents = `<subagents>\n${sections.subagents}\n</subagents>`;
+		const prompt = ["P", "/w", anvil, subagents].join("\n\n");
+		const captures = new PromptCaptures();
+		captures.record(prompt, { contextFiles: [], skills: [], sections });
+		const messages = [
+			systemMessage({ sections: { preamble: "P", cwd: "/w", subagents } }),
+			userMessage("old turn"),
+			systemMessage({ sections: { anvil } }),
+			userMessage("resume"),
+		];
+		const original = structuredClone(messages);
+		const context = toBridgeContext({ messages }, captures);
+		assert.equal(context.systemPrompt, prompt);
+		assert.equal(projectPromptCapture(captures.resolveOrDerive(context.systemPrompt), { skillReadTool: "none" }),
+			[anvil, subagents].join("\n\n"));
+		assert.deepEqual(messages, original, "saved messages must not change");
+	});
+
 	it("re-emits sections in canonical order after a delete-then-re-add reorders the Map", () => {
 		// Map replay order after the skills re-add: preamble, tools, rules, docs, cwd, skills.
 		// Canonical order puts skills before cwd. Byte-equality with the canonical render is
@@ -138,5 +160,60 @@ describe("toBridgeContext section replay order", () => {
 	it("returns a context without system messages unchanged (systemless call shape)", () => {
 		const context = { messages: [userMessage("go")], systemPrompt: "P", tools: [] };
 		assert.equal(toBridgeContext(context), context, "same object reference — a true no-op");
+	});
+});
+
+describe("custom-section order capture checks", () => {
+	const sections = { z_first: "First rule", a_second: "Second rule" };
+	const first = "<z_first>\nFirst rule\n</z_first>";
+	const second = "<a_second>\nSecond rule\n</a_second>";
+	const prompt = ["P", "/w", first, second].join("\n\n");
+	function registry() {
+		const captures = new PromptCaptures();
+		captures.record(prompt, { contextFiles: [], skills: [], sections });
+		return captures;
+	}
+
+	it("uses recorded order, not alphabetical order, after a section is removed and restored", () => {
+		const messages = [
+			systemMessage({ sections: { preamble: "P", cwd: "/w", z_first: first, a_second: second } }),
+			systemMessage({ sections: { z_first: null } }),
+			systemMessage({ sections: { z_first: first } }),
+		];
+		assert.equal(toBridgeContext({ messages }, registry()).systemPrompt, prompt);
+	});
+
+	for (const [name, patch] of Object.entries({
+		"changed custom text of the same length": { z_first: first.replace("First", "Other") },
+		"changed built-in text of the same length": { preamble: "Q" },
+		"missing section": { z_first: null },
+		"extra section": { other: "Extra instructions" },
+	})) {
+		it(`rejects ${name}`, () => {
+			const captures = registry();
+			const messages = [
+				systemMessage({ sections: { preamble: "P", cwd: "/w", a_second: second, z_first: first } }),
+				systemMessage({ sections: patch }),
+			];
+			const context = toBridgeContext({ messages }, captures);
+			assert.equal(context.systemPrompt, toBridgeContext({ messages }).systemPrompt);
+			assert.throws(() => captures.resolveOrDerive(context.systemPrompt), /no capture/);
+		});
+	}
+
+	it("keeps added content around an inherited prompt", () => {
+		const captures = registry();
+		const wrapped = `Child instructions\n\n${prompt}\n\nMore child instructions`;
+		const context = toBridgeContext({ messages: [systemMessage({ content: wrapped })] }, captures);
+		assert.equal(context.systemPrompt, wrapped);
+		assert.equal(projectPromptCapture(captures.resolveOrDerive(context.systemPrompt), { skillReadTool: "none" }),
+			`Child instructions\n\n${first}\n\n${second}\n\nMore child instructions`);
+	});
+
+	it("does not replace a forced prompt with a recorded prompt", () => {
+		const captures = registry();
+		const context = toBridgeContext({ messages: [systemMessage({ content: "Forced instructions" })] }, captures);
+		assert.equal(context.systemPrompt, "Forced instructions");
+		assert.throws(() => captures.resolveOrDerive(context.systemPrompt), /no capture/);
 	});
 });

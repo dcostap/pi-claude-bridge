@@ -62,4 +62,23 @@ describe("a prompt the bridge refuses", () => {
 		assert.match(result.errorMessage, /prompt-capture: refusing to send this prompt/);
 		assert.equal(queries, 0);
 	});
+
+	it("resolves reordered transcript sections before applying the sendability guard", async () => {
+		const custom = `${PI_PREAMBLE}, with instructions the guard must reject.`;
+		const sections = { anvil: "Editor rules", subagents: "Agent rules" };
+		const anvil = "<anvil>\nEditor rules\n</anvil>";
+		const subagents = "<subagents>\nAgent rules\n</subagents>";
+		const prompt = [custom, anvil, subagents].join("\n\n");
+		__test.promptCaptures.record(prompt, { custom, contextFiles: [], skills: [], sections });
+		const result = await providerConfig.streamSimple(model, {
+			messages: [
+				{ role: "system", content: custom, sections: { subagents }, timestamp: 0 },
+				{ role: "system", content: "", sections: { anvil }, timestamp: 1 },
+				{ role: "user", content: "resume", timestamp: 2 },
+			],
+		}, { sessionId: "pi-session" }).result();
+		assert.equal(result.stopReason, "error");
+		assert.match(result.errorMessage, /prompt-capture: refusing to send this prompt/);
+		assert.equal(queries, 0);
+	});
 });

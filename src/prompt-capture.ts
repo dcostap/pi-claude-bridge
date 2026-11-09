@@ -217,6 +217,10 @@ export class PromptCaptures {
 		return this.captures.size;
 	}
 
+	values(): IterableIterator<PromptCapture> {
+		return this.captures.values();
+	}
+
 	/** Longest shared-prefix matches, best first, for the throw diagnostic. */
 	private closestKnown(systemPrompt: string): { key: string; firstDivergent: number; source?: string }[] {
 		let shared = 0;

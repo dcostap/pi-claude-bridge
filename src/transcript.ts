@@ -17,14 +17,11 @@ import {
 	type Context,
 	type SystemMessage,
 } from "@earendil-works/pi-ai";
+import type { PromptCaptures } from "./prompt-capture.js";
 
 /** pi's canonical built-in section order. A name absent from the table is a custom
  *  section, which the builder renders after every built-in; see stableRanked.
- *  Known limitation: customs keep their replayed relative order here, while the builder
- *  takes theirs from `systemPromptOptions.sections`. The two agree unless a custom moves
- *  without its content changing — pi's section diff then emits nothing for it, the replay
- *  keeps the stale position, and the exact-key capture lookup throws on that legitimate
- *  turn. */
+ *  Custom sections use replay order unless a recorded order reproduces an exact capture. */
 const SECTION_RANK = new Map<string, number>([
 	["preamble", 0], ["tools", 1], ["rules", 2], ["docs", 3], ["addendum", 4],
 	["project_context", 5], ["skills", 6], ["cwd", 7],
@@ -54,14 +51,31 @@ function stableRanked(sections: Map<string, string>, ranks: Map<string, number>)
 }
 
 /** Render replayed system state in the same section order as pi's prompt builder. */
-function canonicalSystemPrompt(message: SystemMessage | undefined): string | undefined {
+function canonicalSystemPrompt(message: SystemMessage | undefined, captures?: PromptCaptures): string | undefined {
 	if (!message) return undefined;
 	const sections = new Map<string, string>(
 		Object.entries(message.sections ?? {}).filter((entry): entry is [string, string] => entry[1] !== null),
 	);
-	const parts = [contentText(message.content), ...stableRanked(sections, SECTION_RANK).values()]
-		.filter((part) => part.length > 0);
-	return parts.length > 0 ? parts.join("\n\n") : undefined;
+	const content = contentText(message.content);
+	const render = (ranks: Map<string, number>): string | undefined => {
+		const parts = [content, ...stableRanked(sections, ranks).values()].filter((part) => part.length > 0);
+		return parts.length > 0 ? parts.join("\n\n") : undefined;
+	};
+	const prompt = render(SECTION_RANK);
+	if (!prompt || !captures || captures.resolve(prompt)) return prompt;
+
+	// Resumed transcripts retain old custom-section positions. Try the recorded order,
+	// but keep every section and its text. Accept only an exact match of the full prompt.
+	for (const capture of Array.from(captures.values()).reverse()) {
+		if (capture.assembledPrompt.length !== prompt.length) continue;
+		const ranks = new Map(SECTION_RANK);
+		for (const name of Object.keys(capture.sections ?? {})) {
+			if (!ranks.has(name)) ranks.set(name, ranks.size);
+		}
+		const reordered = render(ranks);
+		if (reordered === capture.assembledPrompt) return reordered;
+	}
+	return prompt;
 }
 
 /**
@@ -69,12 +83,12 @@ function canonicalSystemPrompt(message: SystemMessage | undefined): string | und
  * messages from conversation history. Contexts without system messages are returned
  * unchanged because systemless one-off calls already use the bridge-compatible shape.
  */
-export function toBridgeContext(context: Context): Context {
+export function toBridgeContext(context: Context, captures?: PromptCaptures): Context {
 	if (!context.messages.some((message) => message.role === "system")) return context;
 	const tools = getCurrentTools(context.messages);
 	return {
 		...context,
-		systemPrompt: canonicalSystemPrompt(getCurrentSystemMessage(context.messages)),
+		systemPrompt: canonicalSystemPrompt(getCurrentSystemMessage(context.messages), captures),
 		tools: tools.length > 0 ? tools : undefined,
 		messages: nonSystemMessages(context.messages),
 	};
