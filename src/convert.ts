@@ -90,6 +90,55 @@ function toolResultContent(
 	return blocks;
 }
 
+// The last length-delimited field `field` in a protobuf message, or undefined
+// when the bytes are not a well-formed message.
+function protoBytesField(buf: Uint8Array, field: number): Uint8Array | undefined {
+	let i = 0;
+	const varint = (): number | undefined => {
+		let value = 0, scale = 1;
+		for (let n = 0; n < 10 && i < buf.length; n++) {
+			const b = buf[i++];
+			value += (b & 127) * scale;
+			if (!(b & 128)) return value;
+			scale *= 128;
+		}
+		return undefined;
+	};
+	let found: Uint8Array | undefined;
+	while (i < buf.length) {
+		const key = varint();
+		if (key === undefined) return undefined;
+		switch (key & 7) {
+			case 0: if (varint() === undefined) return undefined; break;
+			case 1: i += 8; break;
+			case 2: {
+				const len = varint();
+				if (len === undefined || len > buf.length - i) return undefined;
+				if (Math.floor(key / 8) === field) found = buf.subarray(i, i + len);
+				i += len;
+				break;
+			}
+			case 5: i += 4; break;
+			default: return undefined;
+		}
+	}
+	return i === buf.length ? found : undefined;
+}
+
+/** True for a thinking block that is narration: the server's summary of the
+ *  prose Claude wrote to the user between tool calls, not its reasoning. The
+ *  API sends it as a thinking block; only the signature tells them apart, as
+ *  block kind "narration" at fields 2 > 1 > 8. Claude Code reads the same path
+ *  (its `narration_block_indexes`) and shows these blocks as text. Fail closed:
+ *  an unreadable signature or an empty block is ordinary thinking. */
+export function isNarration(thinking: string | undefined, signature: string | undefined): boolean {
+	if (!thinking?.trim() || !signature) return false;
+	const envelope = protoBytesField(Buffer.from(signature, "base64"), 2);
+	const header = envelope && protoBytesField(envelope, 1);
+	const kind = header && protoBytesField(header, 8);
+	return !!kind && Buffer.from(kind).toString("utf8") === "narration";
+}
+
 /** What convertPiMessages discarded, for the debug line in index.ts. */
 export type DroppedContent = {
 	thinking: number;
@@ -136,7 +185,13 @@ export function convertPiMessages(
 			const blocks = [];
 			for (const block of content) {
 				if (block.type === "text" && block.text) {
-					blocks.push({ type: "text", text: block.text });
+					// Narration shows in pi as text, but Claude produced it as signed
+					// thinking. Replay it in that form, byte for byte.
+					if (msg.provider === PROVIDER_ID && isNarration(block.text, block.textSignature)) {
+						blocks.push({ type: "thinking", thinking: block.text, signature: block.textSignature });
+					} else {
+						blocks.push({ type: "text", text: block.text });
+					}
 				} else if (block.type === "thinking") {
 					// Only replay thinking Claude Code itself produced. A signature minted
 					// by any other provider — including pi's own Anthropic provider — is

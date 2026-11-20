@@ -8,7 +8,7 @@ import { createSession, deleteSession, getSessionPath, normalizeProjectPath, ope
 import { randomUUID } from "node:crypto";
 import { appendFileSync, copyFileSync, mkdirSync, readFileSync, realpathSync, rmSync, statSync } from "fs";
 import { dirname, join } from "path";
-import { PROVIDER_ID, messageContentToText, convertPiMessages } from "./convert.js";
+import { PROVIDER_ID, messageContentToText, convertPiMessages, isNarration } from "./convert.js";
 import { debugLogPath, diagLogPath } from "./log-paths.js";
 import { applyLongContext, buildModels, claudeCodeModelId, resolveClaudeCodeRuntimeModel, type LongContextSettings, resolveModel as _resolveModel } from "./models.js";
 import { MCP_SERVER_NAME, MCP_TOOL_PREFIX, renderSkillsBlock } from "./skills.js";
@@ -1829,6 +1829,14 @@ function processStreamEvent(
 		delete block.index;
 		if (block.type === "text") {
 			c.currentPiStream!.push({ type: "text_end", contentIndex: index, content: block.text, partial: c.turnOutput });
+		} else if (block.type === "thinking" && isNarration(block.thinking, block.thinkingSignature)) {
+			// The signature arrives last, so narration streams as thinking and turns
+			// into text here. See isNarration.
+			const text = { type: "text", text: block.thinking, textSignature: block.thinkingSignature };
+			c.turnBlocks[index] = text;
+			c.currentPiStream!.push({ type: "text_start", contentIndex: index, partial: c.turnOutput });
+			c.currentPiStream!.push({ type: "text_delta", contentIndex: index, delta: text.text, partial: c.turnOutput });
+			c.currentPiStream!.push({ type: "text_end", contentIndex: index, content: text.text, partial: c.turnOutput });
 		} else if (block.type === "thinking") {
 			c.currentPiStream!.push({ type: "thinking_end", contentIndex: index, content: block.thinking, partial: c.turnOutput });
 		} else if (block.type === "toolCall") {
@@ -1967,13 +1975,15 @@ function processAssistantMessage(message: SDKMessage, model: Model<any>, customT
 	c.turnToolCallIds = [];
 	debug(`processAssistantMessage fallback: ${assistantMsg.content.length} blocks, types=${assistantMsg.content.map((b: any) => b.type).join(",")}`);
 	for (const block of assistantMsg.content) {
-		if (block.type === "text" && block.text) {
+		const narration = block.type === "thinking" && isNarration(block.thinking, block.signature);
+		if ((block.type === "text" && block.text) || narration) {
 			ensureTurnStarted(c);
-			c.turnBlocks.push({ type: "text", text: block.text });
+			const text: string = narration ? block.thinking : block.text;
+			c.turnBlocks.push(narration ? { type: "text", text, textSignature: block.signature } : { type: "text", text });
 			const idx = c.turnBlocks.length - 1;
 			c.currentPiStream?.push({ type: "text_start", contentIndex: idx, partial: c.turnOutput });
-			c.currentPiStream?.push({ type: "text_delta", contentIndex: idx, delta: block.text, partial: c.turnOutput });
-			c.currentPiStream?.push({ type: "text_end", contentIndex: idx, content: block.text, partial: c.turnOutput });
+			c.currentPiStream?.push({ type: "text_delta", contentIndex: idx, delta: text, partial: c.turnOutput });
+			c.currentPiStream?.push({ type: "text_end", contentIndex: idx, content: text, partial: c.turnOutput });
 		} else if (block.type === "thinking") {
 			ensureTurnStarted(c);
 			c.turnBlocks.push({ type: "thinking", thinking: block.thinking ?? "", thinkingSignature: block.signature ?? "" });
