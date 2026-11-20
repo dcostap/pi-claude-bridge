@@ -104,8 +104,10 @@ describe("Claude Code runtime policy", () => {
 		}
 	});
 
-	it("unmeasured ids serve bare at 200K even when pi-ai declares 1M (sonnet-4-5)", () => {
-		assert.deepEqual(resolveClaudeCodeRuntimeModel(oneM("claude-sonnet-4-5"), PRO), { cliModelId: "claude-sonnet-4-5", contextWindow: 200000 });
+	it("unmeasured ids use bare ids at 300K when the catalog declares 1M", () => {
+		for (const settings of [PRO, MAX, EXTRA]) {
+			assert.deepEqual(resolveClaudeCodeRuntimeModel(oneM("claude-fable-5-2"), settings), { cliModelId: "claude-fable-5-2", contextWindow: 300000 });
+		}
 	});
 
 	it("declared 200K maps to bare id", () => {
@@ -130,8 +132,8 @@ describe("Claude Code runtime policy", () => {
 		);
 	});
 
-	it("unknown model falls back to bare id at 200K", () => {
-		assert.deepEqual(resolveClaudeCodeRuntimeModel(mockPiAiModel("claude-future-9-9"), PRO), { cliModelId: "claude-future-9-9", contextWindow: 200000 });
+	it("unknown model without a catalog window falls back to bare id at 300K", () => {
+		assert.deepEqual(resolveClaudeCodeRuntimeModel({ id: "claude-future-9-9" }, PRO), { cliModelId: "claude-future-9-9", contextWindow: 300000 });
 	});
 });
 
@@ -153,8 +155,19 @@ describe("applyLongContext", () => {
 		assert.equal(find(registered, "claude-fable-5-1").contextWindow, 1000000);
 	});
 
-	it("leaves unmeasured sonnet-4-5 at 200K", () => {
-		assert.equal(find(applyLongContext(models, PRO), "claude-sonnet-4-5").contextWindow, 200000);
+	it("registers unmeasured models at 300K without a 1M label", () => {
+		const source = [oneM("claude-fable-5-2")];
+		const registered = applyLongContext(source, PRO)[0];
+		assert.equal(registered.contextWindow, 300000);
+		assert.equal(registered.name, source[0].name);
+		assert.equal(source[0].contextWindow, 1000000);
+	});
+
+	it("keeps smaller catalog windows and explicit 200K overrides", () => {
+		const source = [mockPiAiModel("claude-haiku-4-5"), oneM("claude-fable-5-2")];
+		const registered = applyLongContext(source, { ...PRO, forceTwoHundredK: ["claude-fable-5-2"] });
+		assert.equal(registered[0].contextWindow, 200000);
+		assert.equal(registered[1].contextWindow, 200000);
 	});
 
 	it("haiku shortcut and no-match still resolve", () => {
@@ -196,6 +209,14 @@ describe("applyLongContext", () => {
 		assert.equal(find(registered, "claude-opus-5-5").name, "Claude Opus 5.5 1M");
 		assert.equal(find(registered, "claude-sonnet-4-5").contextWindow, 200000);
 		assert.equal(claudeCodeModelId({ id: "claude-opus-5-5" }, capped), "claude-opus-5-5[1m]");
+	});
+
+	it("contextWindow can lower the 300K fallback", () => {
+		const source = [oneM("claude-fable-5-2")];
+		const settings = { ...MAX, contextWindow: 250000 };
+		assert.equal(applyLongContext(source, settings)[0].contextWindow, 250000);
+		assert.equal(claudeCodeModelId(source[0], settings), "claude-fable-5-2");
+		assert.equal(applyLongContext(source, { ...MAX, contextWindow: 500000 })[0].contextWindow, 300000);
 	});
 });
 

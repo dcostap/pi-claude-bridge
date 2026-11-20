@@ -33,6 +33,8 @@ The model list comes from pi-ai's Anthropic catalog automatically — when pi-ai
 
 **1M Context:** Fable 5/5.1, Opus 5.5/5/4.8/4.7, and Sonnet 5.5/5 get 1M context. Opus 4.6 gets 1M only on a Max plan or with Extra Usage, and Sonnet 4.6 only with Extra Usage — set `provider.plan` and/or `provider.longContextExtraUsage` as described in [Configuration](#configuration).
 
+Models without a measured limit, including Fable 5.2, default to 300K with the bare model id. Smaller catalog limits, plan gates, and `provider.forceTwoHundredK` still apply. The 300K default does not verify Claude Code's actual limit. Use `provider.forceTwoHundredK` if a model rejects requests above 200K.
+
 ## AskClaude Tool
 
 **Deprecated:** AskClaude is an opt-in legacy tool and may be removed in a future release. You should set `askClaude.enabled` to `true` (see [Configuration](#configuration)) to use it. You can recreate similar functionality with one of the many Pi subagent extensions.

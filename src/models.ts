@@ -6,6 +6,7 @@
 // matching id regardless of sort order; sort order only drives picker display.
 
 const TWO_HUNDRED_K_CONTEXT = 200_000;
+const DEFAULT_CONTEXT = 300_000;
 const ONE_M_CONTEXT = 1_000_000;
 
 // pi-ai ships dated snapshot ids (claude-opus-4-5-20251101, ...) alongside the
@@ -71,16 +72,14 @@ export type ClaudeCodeRuntimeModel = {
 };
 
 // Measured Claude Agent SDK behavior - see diag/CONTEXT-SIZE.md:
-// - The `[1m]` suffix is the only reliable way to request 1M context through
-//   the SDK; bare ids serve 200K.
+// - The `[1m]` suffix requests 1M context for the measured models below.
 // - An unentitled `[1m]` id is rejected outright (400/429), failing every turn
-//   — worse than serving 200K, so the default is bare id at 200K and only
-//   measured-good ids get `[1m]`.
-// - The registered contextWindow must match the window the bridge actually
-//   requests, or pi's status bar and compaction threshold misreport.
+//   — only measured-good ids get `[1m]`.
+// - Unmeasured models use the bare id with a 300K default window, bounded by
+//   the catalog window. This default is not a measured SDK limit.
 // [1m] ids verified to serve 1M on every plan (sonnet-5-5 measured on Pro with
 // and without Extra Usage; opus-5-5 on Max per its run notes). A new model
-// serves 200K until someone measures it (diag/context-size.mjs) and adds it
+// uses the default until someone measures it (diag/context-size.mjs) and adds it
 // here. Known exception unrelated to long context: fable-5 is not included
 // with Pro account without Extra Usage.
 const MEASURED_ONE_M = new Set([
@@ -105,7 +104,7 @@ const PLAN_GATED_ONE_M: Record<string, (settings: LongContextSettings) => boolea
 };
 
 export function resolveClaudeCodeRuntimeModel(
-	model: { id: string },
+	model: { id: string; contextWindow?: number | null },
 	settings: LongContextSettings,
 ): ClaudeCodeRuntimeModel {
 	const modelId = model.id;
@@ -123,11 +122,11 @@ export function resolveClaudeCodeRuntimeModel(
 			contextWindow: useOneM ? ONE_M_CONTEXT : TWO_HUNDRED_K_CONTEXT,
 		};
 	}
-	// No measured row: bare id at 200K, the safe default (see diag/CONTEXT-SIZE.md).
-	return { cliModelId: modelId, contextWindow: TWO_HUNDRED_K_CONTEXT };
+	// Keep smaller catalog limits; do not assume an unmeasured model serves 1M.
+	return { cliModelId: modelId, contextWindow: Math.min(model.contextWindow ?? DEFAULT_CONTEXT, DEFAULT_CONTEXT) };
 }
 
-export function claudeCodeModelId(model: { id: string }, settings: LongContextSettings): string {
+export function claudeCodeModelId(model: { id: string; contextWindow?: number | null }, settings: LongContextSettings): string {
 	return resolveClaudeCodeRuntimeModel(model, settings).cliModelId;
 }
 
@@ -150,10 +149,8 @@ function newestPartialMatch<T extends { id: string }>(candidates: T[]): T | unde
 	});
 }
 
-// Produce the model metadata registered with pi. The registered contextWindow must
-// match the window the bridge actually requests from Claude Code, or pi's status
-// bar and auto-compaction threshold will misreport. The runtime policy is based
-// on measured SDK behavior - see diag/CONTEXT-SIZE.md
+// Produce the model metadata registered with pi from the runtime window policy.
+// See diag/CONTEXT-SIZE.md for the measured models; the fallback is not measured.
 //
 // settings.contextWindow lowers the registered window below the requested one, so
 // pi compacts earlier. The reverse is unsafe: past the requested window, Claude
@@ -165,7 +162,7 @@ export function applyLongContext<T extends { id: string; name: string; contextWi
 	return models.map((m) => {
 		const requested = resolveClaudeCodeRuntimeModel(m, settings).contextWindow;
 		const contextWindow = settings.contextWindow ? Math.min(requested, settings.contextWindow) : requested;
-		const name = requested > TWO_HUNDRED_K_CONTEXT && !/\b1M\b/i.test(m.name) ? `${m.name} 1M` : m.name;
+		const name = requested === ONE_M_CONTEXT && !/\b1M\b/i.test(m.name) ? `${m.name} 1M` : m.name;
 		return contextWindow === m.contextWindow && name === m.name ? m : { ...m, contextWindow, name };
 	});
 }
