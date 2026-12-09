@@ -6,7 +6,6 @@
 // matching id regardless of sort order; sort order only drives picker display.
 
 const TWO_HUNDRED_K_CONTEXT = 200_000;
-const DEFAULT_CONTEXT = 300_000;
 const ONE_M_CONTEXT = 1_000_000;
 
 // pi-ai ships dated snapshot ids (claude-opus-4-5-20251101, ...) alongside the
@@ -75,8 +74,9 @@ export type ClaudeCodeRuntimeModel = {
 // - The `[1m]` suffix requests 1M context for the measured models below.
 // - An unentitled `[1m]` id is rejected outright (400/429), failing every turn
 //   — only measured-good ids get `[1m]`.
-// - Unmeasured models use the bare id with a 300K default window, bounded by
-//   the catalog window. This default is not a measured SDK limit.
+// - Claude Code serves 200K for a model missing from its bundled catalog, so
+//   unmeasured models use the bare id at 200K. A newer SDK can know a newer
+//   model: Fable 5.2 served 200K on SDK 0.3.293 and 1M on 0.3.337.
 // [1m] ids verified to serve 1M on every plan (sonnet-5-5 measured on Pro with
 // and without Extra Usage; opus-5-5 on Max per its run notes). A new model
 // uses the default until someone measures it (diag/context-size.mjs) and adds it
@@ -85,6 +85,7 @@ export type ClaudeCodeRuntimeModel = {
 const MEASURED_ONE_M = new Set([
 	"claude-fable-5",
 	"claude-fable-5-1",
+	"claude-fable-5-2",
 	"claude-opus-5-5",
 	"claude-opus-5",
 	"claude-opus-4-8",
@@ -122,8 +123,8 @@ export function resolveClaudeCodeRuntimeModel(
 			contextWindow: useOneM ? ONE_M_CONTEXT : TWO_HUNDRED_K_CONTEXT,
 		};
 	}
-	// Keep smaller catalog limits; do not assume an unmeasured model serves 1M.
-	return { cliModelId: modelId, contextWindow: Math.min(model.contextWindow ?? DEFAULT_CONTEXT, DEFAULT_CONTEXT) };
+	// Keep smaller catalog limits; do not assume an unmeasured model serves more than 200K.
+	return { cliModelId: modelId, contextWindow: Math.min(model.contextWindow ?? TWO_HUNDRED_K_CONTEXT, TWO_HUNDRED_K_CONTEXT) };
 }
 
 export function claudeCodeModelId(model: { id: string; contextWindow?: number | null }, settings: LongContextSettings): string {
@@ -150,7 +151,7 @@ function newestPartialMatch<T extends { id: string }>(candidates: T[]): T | unde
 }
 
 // Produce the model metadata registered with pi from the runtime window policy.
-// See diag/CONTEXT-SIZE.md for the measured models; the fallback is not measured.
+// See diag/CONTEXT-SIZE.md for the measured models.
 //
 // settings.contextWindow lowers the registered window below the requested one, so
 // pi compacts earlier. The reverse is unsafe: past the requested window, Claude

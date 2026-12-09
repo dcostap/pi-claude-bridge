@@ -8,6 +8,7 @@
 // saved JSON/MD lets you compare served context sizes across plans and model ids.
 //
 //   node diag/context-size.mjs pro        # current tier label (pro | max)
+//   node diag/context-size.mjs max claude-fable-5-2   # only the listed model ids
 //   node diag/context-size.mjs --compare  # diff latest pro-* vs max-* JSON
 //
 // Uses the same subscription OAuth the bridge uses (do NOT set ANTHROPIC_API_KEY).
@@ -25,7 +26,7 @@ const DIR = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const OUTDIR = join(DIR, ".test-output", "context-size");
 mkdirSync(OUTDIR, { recursive: true });
 
-const MODELS = ["claude-sonnet-5-5", "claude-opus-5-5", "claude-opus-5", "claude-opus-4-8", "claude-opus-4-7", "claude-opus-4-6", "claude-fable-5", "claude-sonnet-5", "claude-sonnet-4-6", "claude-haiku-4-5"];
+const MODELS = ["claude-sonnet-5-5", "claude-opus-5-5", "claude-opus-5", "claude-opus-4-8", "claude-opus-4-7", "claude-opus-4-6", "claude-fable-5", "claude-fable-5-2", "claude-sonnet-5", "claude-sonnet-4-6", "claude-haiku-4-5"];
 const VARIANTS = ["bare", "1m"];
 const PER_CALL_MS = 120_000;
 const PROMPT = 'Reply with just the word "yes".';
@@ -125,9 +126,9 @@ function mdTable(rows) {
 	return [head, sep, ...body].join("\n");
 }
 
-async function run(plan) {
+async function run(plan, models) {
 	const combos = [];
-	for (const id of MODELS) for (const v of VARIANTS) combos.push(v === "1m" ? `${id}[1m]` : id);
+	for (const id of models) for (const v of VARIANTS) combos.push(v === "1m" ? `${id}[1m]` : id);
 	const rows = [];
 	for (const requestedId of combos) {
 		process.stdout.write(`  ${requestedId} ... `);
@@ -145,7 +146,7 @@ async function run(plan) {
 		plan, timestamp: new Date().toISOString(),
 		sdkVersion, claudeCodeVersion,
 		apiKeySet: !!process.env.ANTHROPIC_API_KEY,
-		models: MODELS, variants: VARIANTS,
+		models, variants: VARIANTS,
 		rows,
 	};
 	const jsonPath = join(OUTDIR, `${plan}-${stamp}.json`);
@@ -183,4 +184,4 @@ function compare() {
 
 const arg = process.argv[2];
 if (arg === "--compare") compare();
-else run(arg ?? "pro");
+else run(arg ?? "pro", process.argv.length > 3 ? process.argv.slice(3) : MODELS);

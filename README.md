@@ -31,9 +31,9 @@ Behind the scenes, pi's tools are bridged to Claude Code but everything works li
 
 The model list comes from pi-ai's Anthropic catalog automatically — when pi-ai adds a new Claude model, it appears in `/model` after updating the package, no bridge update needed. Dated snapshot ids (e.g. `claude-opus-4-5-20251101`) are not shown.
 
-**1M Context:** Fable 5/5.1, Opus 5.5/5/4.8/4.7, and Sonnet 5.5/5 get 1M context. Opus 4.6 gets 1M only on a Max plan or with Extra Usage, and Sonnet 4.6 only with Extra Usage — set `provider.plan` and/or `provider.longContextExtraUsage` as described in [Configuration](#configuration).
+**1M Context:** Fable 5/5.1/5.2, Opus 5.5/5/4.8/4.7, and Sonnet 5.5/5 get 1M context. Opus 4.6 gets 1M only on a Max plan or with Extra Usage, and Sonnet 4.6 only with Extra Usage — set `provider.plan` and/or `provider.longContextExtraUsage` as described in [Configuration](#configuration).
 
-Models without a measured limit, including Fable 5.2, default to 300K with the bare model id. Smaller catalog limits, plan gates, and `provider.forceTwoHundredK` still apply. The 300K default does not verify Claude Code's actual limit. Use `provider.forceTwoHundredK` if a model rejects requests above 200K.
+Models without a measured limit use the bare model id at 200K. Claude Code gives 200K to a model that its bundled catalog does not know, so a new model can need a newer Claude Agent SDK before it gets 1M.
 
 ## AskClaude Tool
 

@@ -65,6 +65,8 @@ the footnote below the table).
 | `claude-opus-4-6[1m]`    | 429              | 1M              | 1M               | 1M              |
 | `claude-fable-5`          | 429§             | 1M              | —                | —               |
 | `claude-fable-5[1m]`     | 429§             | 1M              | —                | —               |
+| `claude-fable-5-2`        | —                | —               | 1M‡              | —               |
+| `claude-fable-5-2[1m]`   | —                | —               | 1M‡              | —               |
 | `claude-sonnet-5`         | 1M§              | 1M              | —                | —               |
 | `claude-sonnet-5[1m]`    | 1M               | 1M              | —                | —               |
 | `claude-sonnet-4-6`       | 200K             | 200K            | 200K             | 200K            |
@@ -99,6 +101,8 @@ keep their `[1m]` credits gate (`PLAN_GATED_ONE_M` still required).
 error-field capture; its three rejected `[1m]` rows have no recorded HTTP status
 or error text. `opus-4-6[1m]` was confirmed 429 via a separate one-off dump;
 `sonnet-4-6[1m]` and `haiku-4-5[1m]` are assumed the same by analogy.
+
+‡ **Measured 2026-12-09 (Max, credits off, SDK 0.3.337, bundled Claude Code 2.1.337).** Both variants served 1M with 128K max output. A `[1m]` request with 251,594 input tokens succeeded. SDK 0.3.293 (Claude Code 2.1.293) predates Fable 5.2: its catalog has no entry for the model, so Claude Code served 200K and refused a turn at about 180K with "Prompt is too long". Raw run: `.test-output/context-size/max-2026-12-09T09-45-01-605Z.json`.
 
 § **Changed 2026-09-28 (Pro credits off, SDK 0.3.284).** `fable-5` went from
 serving (bare 200K, `[1m]` 1M in June) to rejecting both variants with 429

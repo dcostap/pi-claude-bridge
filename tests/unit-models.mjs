@@ -99,14 +99,14 @@ describe("resolveModel", () => {
 
 describe("Claude Code runtime policy", () => {
 	it("measured-1M ids send [1m] on every plan", () => {
-		for (const id of ["claude-opus-5", "claude-opus-4-8", "claude-opus-4-7", "claude-fable-5", "claude-fable-5-1", "claude-sonnet-5-5", "claude-sonnet-5", "claude-haiku-5-5"]) {
+		for (const id of ["claude-opus-5", "claude-opus-4-8", "claude-opus-4-7", "claude-fable-5", "claude-fable-5-1", "claude-fable-5-2", "claude-sonnet-5-5", "claude-sonnet-5", "claude-haiku-5-5"]) {
 			assert.deepEqual(resolveClaudeCodeRuntimeModel(oneM(id), PRO), { cliModelId: `${id}[1m]`, contextWindow: 1000000 });
 		}
 	});
 
-	it("unmeasured ids use bare ids at 300K when the catalog declares 1M", () => {
+	it("unmeasured ids use bare ids at 200K when the catalog declares 1M", () => {
 		for (const settings of [PRO, MAX, EXTRA]) {
-			assert.deepEqual(resolveClaudeCodeRuntimeModel(oneM("claude-fable-5-2"), settings), { cliModelId: "claude-fable-5-2", contextWindow: 300000 });
+			assert.deepEqual(resolveClaudeCodeRuntimeModel(oneM("claude-future-9"), settings), { cliModelId: "claude-future-9", contextWindow: 200000 });
 		}
 	});
 
@@ -132,8 +132,8 @@ describe("Claude Code runtime policy", () => {
 		);
 	});
 
-	it("unknown model without a catalog window falls back to bare id at 300K", () => {
-		assert.deepEqual(resolveClaudeCodeRuntimeModel({ id: "claude-future-9-9" }, PRO), { cliModelId: "claude-future-9-9", contextWindow: 300000 });
+	it("unknown model without a catalog window falls back to bare id at 200K", () => {
+		assert.deepEqual(resolveClaudeCodeRuntimeModel({ id: "claude-future-9-9" }, PRO), { cliModelId: "claude-future-9-9", contextWindow: 200000 });
 	});
 });
 
@@ -155,10 +155,10 @@ describe("applyLongContext", () => {
 		assert.equal(find(registered, "claude-fable-5-1").contextWindow, 1000000);
 	});
 
-	it("registers unmeasured models at 300K without a 1M label", () => {
-		const source = [oneM("claude-fable-5-2")];
+	it("registers unmeasured models at 200K without a 1M label", () => {
+		const source = [oneM("claude-future-9")];
 		const registered = applyLongContext(source, PRO)[0];
-		assert.equal(registered.contextWindow, 300000);
+		assert.equal(registered.contextWindow, 200000);
 		assert.equal(registered.name, source[0].name);
 		assert.equal(source[0].contextWindow, 1000000);
 	});
@@ -211,12 +211,12 @@ describe("applyLongContext", () => {
 		assert.equal(claudeCodeModelId({ id: "claude-opus-5-5" }, capped), "claude-opus-5-5[1m]");
 	});
 
-	it("contextWindow can lower the 300K fallback", () => {
-		const source = [oneM("claude-fable-5-2")];
-		const settings = { ...MAX, contextWindow: 250000 };
-		assert.equal(applyLongContext(source, settings)[0].contextWindow, 250000);
-		assert.equal(claudeCodeModelId(source[0], settings), "claude-fable-5-2");
-		assert.equal(applyLongContext(source, { ...MAX, contextWindow: 500000 })[0].contextWindow, 300000);
+	it("contextWindow can lower the 200K fallback", () => {
+		const source = [oneM("claude-future-9")];
+		const settings = { ...MAX, contextWindow: 150000 };
+		assert.equal(applyLongContext(source, settings)[0].contextWindow, 150000);
+		assert.equal(claudeCodeModelId(source[0], settings), "claude-future-9");
+		assert.equal(applyLongContext(source, { ...MAX, contextWindow: 500000 })[0].contextWindow, 200000);
 	});
 });
 
