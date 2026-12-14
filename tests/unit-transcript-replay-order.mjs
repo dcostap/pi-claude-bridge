@@ -2,7 +2,7 @@
 //
 // The bridge's prompt-capture registry records ctx.getSystemPrompt(), which pi renders
 // from the canonical section builder (preamble, tools, rules, docs, addendum,
-// project_context, skills, cwd, then customs). The transcript replays section patches
+// project_context, skills, model, cwd, then customs). The transcript replays section patches
 // in Map order, where a deleted-then-re-added section (skills vanishes while `read` and
 // `bash` are both disabled, then returns) or a mid-session first appearance (skills
 // becomes loadable) lands at the tail instead of its canonical slot. Re-emitting in
@@ -72,6 +72,28 @@ function replayedSystemPrompt(messages) {
 }
 
 describe("toBridgeContext section replay order", () => {
+	it("accepts a fresh prompt in Pi's order even for a new built-in section", () => {
+		const captures = new PromptCaptures();
+		const prompt = ["P", "T", "R", "D", "E", "/w"].join("\n\n");
+		captures.record(prompt, { contextFiles: [], skills: [] });
+		assert.equal(toBridgeContext({ messages: UNKNOWN_SECTION_CANONICAL }, captures).systemPrompt, prompt);
+	});
+
+	it("restores model before cwd on upgrade and after a model switch", () => {
+		const captures = new PromptCaptures();
+		const messages = [systemMessage({ sections: { skills: "S", cwd: "/w", anvil: "<anvil>\nRules\n</anvil>" } })];
+		for (const name of ["Opus", "Haiku"]) {
+			const model = `<model>\n${name}\n</model>`;
+			const prompt = ["S", model, "/w", "<anvil>\nRules\n</anvil>"].join("\n\n");
+			captures.record(prompt, { contextFiles: [], skills: [], sections: { anvil: "Rules" } });
+			messages.push(systemMessage({ sections: { model } }));
+			const context = toBridgeContext({ messages }, captures);
+			assert.equal(context.systemPrompt, prompt);
+			assert.equal(projectPromptCapture(captures.resolveOrDerive(context.systemPrompt), { skillReadTool: "none" }),
+				"<anvil>\nRules\n</anvil>");
+		}
+	});
+
 	it("matches a resumed prompt when a new custom section precedes an old section in the current builder", () => {
 		const sections = { anvil: "Editor rules", subagents: "Agent rules" };
 		const anvil = `<anvil>\n${sections.anvil}\n</anvil>`;

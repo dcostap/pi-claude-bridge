@@ -4,8 +4,8 @@
  *
  * System messages carry the base prompt and tool set plus later section patches and tool
  * deltas. pi-ai replays that state, but preserves section replay order. Prompt capture
- * keys come from pi's canonical section builder, so a deleted and re-added section must
- * be ranked back into canonical order before the bridge performs its exact-key lookup.
+ * keys come from pi's section builder. Try the replay as-is first. A deleted and
+ * re-added section may need to move back to its original position.
  * Custom sections — anything an extension set through `systemPromptOptions.sections`, such
  * as the `mcp_servers` section pi's own MCP extension adds — rank last, where the builder
  * puts them.
@@ -24,7 +24,7 @@ import type { PromptCaptures } from "./prompt-capture.js";
  *  Custom sections use replay order unless a recorded order reproduces an exact capture. */
 const SECTION_RANK = new Map<string, number>([
 	["preamble", 0], ["tools", 1], ["rules", 2], ["docs", 3], ["addendum", 4],
-	["project_context", 5], ["skills", 6], ["cwd", 7],
+	["project_context", 5], ["skills", 6], ["model", 7], ["cwd", 8],
 ]);
 
 /**
@@ -33,10 +33,7 @@ const SECTION_RANK = new Map<string, number>([
  * no matter which patch introduced it. Array.prototype.sort is stable, so customs keep
  * their replayed relative order among themselves.
  *
- * A future pi built-in section not listed in SECTION_RANK therefore sorts last too, and if
- * the builder places it elsewhere the exact-key capture lookup throws loudly until the
- * table learns the name. A loud failure beats silently misordering the custom sections
- * that are in the prompt today.
+ * Only use this order when the transcript does not already match a capture.
  */
 function stableRanked(sections: Map<string, string>, ranks: Map<string, number>): Map<string, string> {
 	// One past the last built-in, so customs land after `cwd` no matter where the replay
@@ -57,11 +54,16 @@ function canonicalSystemPrompt(message: SystemMessage | undefined, captures?: Pr
 		Object.entries(message.sections ?? {}).filter((entry): entry is [string, string] => entry[1] !== null),
 	);
 	const content = contentText(message.content);
-	const render = (ranks: Map<string, number>): string | undefined => {
-		const parts = [content, ...stableRanked(sections, ranks).values()].filter((part) => part.length > 0);
+	const render = (ordered: Map<string, string>): string | undefined => {
+		const parts = [content, ...ordered.values()].filter((part) => part.length > 0);
 		return parts.length > 0 ? parts.join("\n\n") : undefined;
 	};
-	const prompt = render(SECTION_RANK);
+	// A fresh transcript already has pi's order, even for new built-in sections.
+	if (captures) {
+		const replay = render(sections);
+		if (captures.resolve(replay)) return replay;
+	}
+	const prompt = render(stableRanked(sections, SECTION_RANK));
 	if (!prompt || !captures || captures.resolve(prompt)) return prompt;
 
 	// Resumed transcripts retain old custom-section positions. Try the recorded order,
@@ -72,7 +74,7 @@ function canonicalSystemPrompt(message: SystemMessage | undefined, captures?: Pr
 		for (const name of Object.keys(capture.sections ?? {})) {
 			if (!ranks.has(name)) ranks.set(name, ranks.size);
 		}
-		const reordered = render(ranks);
+		const reordered = render(stableRanked(sections, ranks));
 		if (reordered === capture.assembledPrompt) return reordered;
 	}
 	return prompt;

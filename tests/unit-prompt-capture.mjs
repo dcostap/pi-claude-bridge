@@ -3,10 +3,9 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { existsSync } from "node:fs";
-import { fileURLToPath, pathToFileURL } from "node:url";
 import { collectGuidelines, collectPromptSkills, PI_PREAMBLE, projectPromptCapture, PromptCaptures } from "../src/prompt-capture.js";
 
-const PI_SYSTEM_PROMPT = fileURLToPath(new URL("../node_modules/@earendil-works/pi-coding-agent/dist/core/system-prompt.js", import.meta.url));
+const PI_SYSTEM_PROMPT = new URL("../node_modules/@earendil-works/pi-coding-agent/dist/core/system-prompt.js", import.meta.url);
 
 const PI_HARNESS = "You are an expert coding assistant operating inside pi. Pi documentation: pi packages (docs/packages.md).";
 const PARENT_KEY = `${PI_HARNESS}\n\n<project_context>raw parent context</project_context>\nCurrent working directory: /parent`;
@@ -379,7 +378,7 @@ describe("tool guidelines", () => {
 
 		// pi's own builder: the same bullets in the same order, plus its fixed ones.
 		assert.ok(existsSync(PI_SYSTEM_PROMPT), `pi's system prompt module is not at ${PI_SYSTEM_PROMPT}; if pi moved it, update this test`);
-		const { buildSystemPromptSections } = await import(pathToFileURL(PI_SYSTEM_PROMPT).href);
+		const { buildSystemPromptSections } = await import(PI_SYSTEM_PROMPT);
 		const rules = buildSystemPromptSections({ cwd: "/w", ...OPTIONS }).rules
 			.split("\n")
 			.filter((line) => line.startsWith("- "))

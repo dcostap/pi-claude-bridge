@@ -282,6 +282,7 @@ export class PromptCaptures {
  *  forwarding it makes Claude Code's subscription path read the request as a
  *  third-party app. */
 export const PI_PREAMBLE = "You are an expert coding assistant operating inside pi";
+export const PI_PREAMBLES = [PI_PREAMBLE, "You are a coding assistant running inside pi"] as const;
 
 /** Both doc paths from pi's documentation-routing line. Anthropic's subscription gate
  *  rejects a system prompt carrying both, while either alone passes (issues #883, #88). */
@@ -419,9 +420,11 @@ function formatGuidelines(guidelines: string[]): string | undefined {
 function assertSendablePrompt(parts: readonly PromptPart[], capture: PromptCapture): void {
 	const findings: string[] = [];
 	for (const { label, text } of parts) {
-		const offset = preambleAtLineStart(text);
-		if (offset !== -1) {
-			findings.push(`pi's preamble ("${PI_PREAMBLE}") in ${label}, at offset ${offset} of ${text.length} chars`);
+		for (const preamble of PI_PREAMBLES) {
+			const offset = preambleAtLineStart(text, preamble);
+			if (offset !== -1) {
+				findings.push(`pi's preamble ("${preamble}") in ${label}, at offset ${offset} of ${text.length} chars`);
+			}
 		}
 		// The pair has to co-occur in one part; the two phrases split across parts are not detected.
 		if (ANTHROPIC_THIRD_PARTY_TRIGGERS.every((trigger) => text.includes(trigger))) {
@@ -444,11 +447,10 @@ function assertSendablePrompt(parts: readonly PromptPart[], capture: PromptCaptu
 
 /** Offset of pi's preamble at the start of a line, or -1. Mid-line mentions are someone
  *  describing pi's prompt, not pi's prompt. */
-function preambleAtLineStart(text: string): number {
-	for (let offset = text.indexOf(PI_PREAMBLE); offset !== -1; offset = text.indexOf(PI_PREAMBLE, offset + PI_PREAMBLE.length)) {
-		if (offset === 0 || text[offset - 1] === "\n") return offset;
-	}
-	return -1;
+function preambleAtLineStart(text: string, preamble: string): number {
+	if (text.startsWith(preamble)) return 0;
+	const newline = text.indexOf(`\n${preamble}`);
+	return newline === -1 ? -1 : newline + 1;
 }
 
 function projectCustom(

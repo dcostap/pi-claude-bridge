@@ -2,6 +2,7 @@
 
 ## Unreleased (fork)
 
+- **Fix: accept Pi 1.9.1 and later prompts** — the bridge checks the original section order first. On resume, it puts `model` before `cwd`. It still requires an exact match and recognizes both versions of Pi's preamble.
 - **Fix: show narration as text** — the API sends Claude's prose between tool calls, such as a reply to a steering message, as a thinking block. Only its signature tags it as block kind `narration`. pi showed these blocks as thinking. The bridge now reads the tag, as Claude Code does, and gives pi a text block. On replay it sends the original signed thinking block. A narration block streams as thinking and changes to text when it ends, because the signature arrives last.
 - **Fix: give Fable 5.2 its 1M context** — the bundled Claude Code 2.1.293 did not know Fable 5.2, served it at 200K and refused turns at about 180K with "Prompt is too long", while pi's meter showed 300K. The Claude Agent SDK is now 0.3.337 (Claude Code 2.1.337), which serves Fable 5.2 at 1M; a 251,594-token request succeeded. Fable 5.2 now sends `[1m]` and registers 1M. Unmeasured models go back to the bare id at 200K, the window Claude Code gives a model missing from its catalog.
 - **Fix: resume conversations with a different custom-section order** — match the recorded prompt order without changing section text. Missing or changed instructions still fail the capture check. Saved conversations stay unchanged.

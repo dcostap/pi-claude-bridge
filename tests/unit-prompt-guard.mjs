@@ -3,16 +3,23 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { existsSync } from "node:fs";
-import { fileURLToPath } from "node:url";
-import { PI_PREAMBLE, projectPromptCapture, PromptCaptures } from "../src/prompt-capture.js";
+import { PI_PREAMBLE, PI_PREAMBLES, projectPromptCapture, PromptCaptures } from "../src/prompt-capture.js";
 
-const PI_SYSTEM_PROMPT = fileURLToPath(new URL("../node_modules/@earendil-works/pi-coding-agent/dist/core/system-prompt.js", import.meta.url));
+const PI_SYSTEM_PROMPT = new URL("../node_modules/@earendil-works/pi-coding-agent/dist/core/system-prompt.js", import.meta.url);
 
 function capture(overrides = {}) {
 	return { contextFiles: [], skills: [], ...overrides };
 }
 
 describe("prompt guard", () => {
+	it("rejects the Pi 1.10 preamble after a wrapper, even without the docs section", () => {
+		const custom = "Wrapper\nYou are a coding assistant running inside pi, a coding agent harness.";
+		const captures = new PromptCaptures();
+		captures.record(custom, capture({ custom }));
+		assert.throws(() => projectPromptCapture(captures.resolve(custom), { skillReadTool: "none" }),
+			/You are a coding assistant running inside pi.*offset 8/);
+	});
+
 	it("throws when a recorded custom prompt carries pi's preamble at a line start", () => {
 		const captures = new PromptCaptures();
 		captures.record("leaking prompt", capture({
@@ -95,8 +102,8 @@ describe("prompt guard", () => {
 		const { buildSystemPrompt } = await import(PI_SYSTEM_PROMPT);
 		const harness = buildSystemPrompt({ cwd: "/tmp" });
 		assert.ok(
-			harness.includes(PI_PREAMBLE),
-			"pi reworded its preamble, so the harness guard matches nothing; update PI_PREAMBLE in src/prompt-capture.ts",
+			PI_PREAMBLES.some(marker => harness.startsWith(marker)),
+			"pi reworded its preamble; update PI_PREAMBLES in src/prompt-capture.ts",
 		);
 		for (const trigger of ["docs/custom-provider.md", "docs/packages.md"]) {
 			assert.ok(
@@ -108,7 +115,7 @@ describe("prompt guard", () => {
 		// presence mean "this prompt carries pi's harness or its gate fingerprint".
 		const custom = buildSystemPrompt({ cwd: "/tmp", customPrompt: "custom" });
 		assert.ok(
-			!custom.includes(PI_PREAMBLE) && !custom.includes("docs/packages.md"),
+			!PI_PREAMBLES.some(marker => custom.includes(marker)) && !custom.includes("docs/packages.md"),
 			"pi now emits its harness alongside a custom prompt, so these strings no longer imply a leak",
 		);
 	});
